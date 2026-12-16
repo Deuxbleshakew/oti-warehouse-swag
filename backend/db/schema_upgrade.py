@@ -43,6 +43,7 @@ def _table_columns_for_dialect(dialect_name: str) -> dict[str, dict[str, str]]:
             "inventory_counted": f"BOOLEAN NOT NULL DEFAULT {'TRUE' if is_postgres else '1'}",
             "nav_tracked": f"BOOLEAN NOT NULL DEFAULT {false_literal}",
             "nav_item_number": "VARCHAR(80) DEFAULT ''",
+            "returnable": f"BOOLEAN NOT NULL DEFAULT {false_literal}",
             "review_status": "VARCHAR(20) NOT NULL DEFAULT 'live'",
             "review_note": "VARCHAR(255) DEFAULT ''",
             "created_by_user_id": "INTEGER",
@@ -63,6 +64,10 @@ def _table_columns_for_dialect(dialect_name: str) -> dict[str, dict[str, str]]:
             "variant_id": "INTEGER",
             "variant_name_snapshot": "VARCHAR(80) DEFAULT ''",
             "variant_color_snapshot": "VARCHAR(80) DEFAULT ''",
+            "return_required": f"BOOLEAN NOT NULL DEFAULT {false_literal}",
+            "return_status": "VARCHAR(20) NOT NULL DEFAULT 'not_required'",
+            "qty_returned": "INTEGER NOT NULL DEFAULT 0",
+            "returned_at": datetime_type,
         },
         "inventory_transactions": {
             "updated_at": datetime_type,
