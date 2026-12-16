@@ -569,7 +569,7 @@
 // typing a URL into a settings field is annoying. Opening the file
 // directly (file://) has no real origin to detect, so that case keeps
 // the old localhost default for local testing.
-const APP_VERSION = "1.11.3";
+const APP_VERSION = "1.11.4";
 const DEFAULT_API_BASE =
   (location.protocol === "file:" || !location.origin || location.origin === "null")
     ? "http://localhost:8000"
@@ -871,30 +871,13 @@ function renderWithTransition() {
 }
 
 let lightboxGallery=[];let lightboxIndex=0;
-async function lightboxDarkPreview(src){
-  return new Promise(resolve=>{
-    const source=new Image();source.crossOrigin="anonymous";
-    source.onload=()=>{try{
-      const max=1800,scale=Math.min(1,max/Math.max(source.naturalWidth||1,source.naturalHeight||1));
-      const w=Math.max(1,Math.round(source.naturalWidth*scale)),h=Math.max(1,Math.round(source.naturalHeight*scale));
-      const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
-      const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.drawImage(source,0,0,w,h);
-      const data=ctx.getImageData(0,0,w,h),d=data.data,seen=new Uint8Array(w*h),queue=[];
-      const nearWhite=i=>d[i]>=242&&d[i+1]>=242&&d[i+2]>=242&&d[i+3]>0;
-      const add=(x,y)=>{if(x<0||y<0||x>=w||y>=h)return;const p=y*w+x;if(seen[p])return;seen[p]=1;if(nearWhite(p*4))queue.push(p)};
-      for(let x=0;x<w;x++){add(x,0);add(x,h-1)}for(let y=0;y<h;y++){add(0,y);add(w-1,y)}
-      for(let n=0;n<queue.length;n++){const p=queue[n],x=p%w,y=(p/w)|0;d[p*4+3]=0;add(x-1,y);add(x+1,y);add(x,y-1);add(x,y+1)}
-      ctx.putImageData(data,0,0);resolve(canvas.toDataURL("image/png"));
-    }catch(_){resolve(src)}};source.onerror=()=>resolve(src);source.src=src;
-  });
-}
-async function showLightboxImage(){
-  const box=document.getElementById("lightbox"),img=box.querySelector("img");if(!lightboxGallery.length)return;
-  const raw=lightboxGallery[lightboxIndex];img.src=raw;
+function showLightboxImage(){
+  const box=document.getElementById("lightbox"),img=box.querySelector("img");
+  if(!lightboxGallery.length)return;
+  img.src=lightboxGallery[lightboxIndex];
   box.querySelector(".lightbox-count").textContent=lightboxGallery.length>1?`${lightboxIndex+1} / ${lightboxGallery.length}`:"";
   box.querySelector(".lightbox-prev").style.display=lightboxGallery.length>1?"block":"none";
   box.querySelector(".lightbox-next").style.display=lightboxGallery.length>1?"block":"none";
-  const cleaned=await lightboxDarkPreview(raw);if(lightboxGallery[lightboxIndex]===raw)img.src=cleaned;
 }
 function openLightbox(src, alt, gallery) {
   const box = document.getElementById("lightbox");
