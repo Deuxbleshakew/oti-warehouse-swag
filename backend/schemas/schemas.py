@@ -134,6 +134,7 @@ class ItemOut(BaseModel):
     inventory_counted: bool = True
     nav_tracked: bool = False
     nav_item_number: str = ""
+    returnable: bool = False
     reorder_threshold: int
     cost: float
     active: bool
@@ -182,6 +183,7 @@ class ItemOut(BaseModel):
             inventory_counted=bool(getattr(item, "inventory_counted", True)),
             nav_tracked=bool(getattr(item, "nav_tracked", False)),
             nav_item_number=(getattr(item, "nav_item_number", "") or ""),
+            returnable=bool(getattr(item, "returnable", False)),
             reorder_threshold=item.reorder_threshold,
             cost=item.cost if include_sensitive else 0.0,
             active=item.active,
@@ -212,6 +214,7 @@ class ItemCreate(BaseModel):
     qty_on_hand: Optional[int] = Field(default=None, ge=0)
     nav_tracked: bool = False
     nav_item_number: str = Field(default="", max_length=80)
+    returnable: bool = False
     reorder_threshold: int = 0
     cost: float = 0.0
     active: bool = True
@@ -230,6 +233,7 @@ class ItemUpdate(BaseModel):
     location: Optional[str] = None
     nav_tracked: Optional[bool] = None
     nav_item_number: Optional[str] = Field(default=None, max_length=80)
+    returnable: Optional[bool] = None
     reorder_threshold: Optional[int] = None
     cost: Optional[float] = None
     active: Optional[bool] = None
@@ -500,6 +504,16 @@ class OrderLineOut(BaseModel):
     variant_id: Optional[int] = None
     variant_name: str = ""
     variant_color: str = ""
+    return_required: bool = False
+    return_status: str = "not_required"
+    qty_returned: int = 0
+    returned_at: Optional[datetime] = None
+
+
+class ReturnItemRequest(BaseModel):
+    quantity: Optional[int] = Field(default=None, ge=1)
+    inventory_location: str = "0"
+    note: str = ""
 
 
 class OrderOut(BaseModel):
