@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, joinedload
 from backend.db.session import get_db
 from backend.schemas.schemas import (
     OrderOut, ApproveRequest, RejectRequest, OrdersUpdateResponse,
-    AdminOrderUpdate, ItemOut, ItemCreate, ItemUpdate,
+    AdminOrderUpdate, ItemOut, ItemCreate, ItemUpdate, ReturnItemRequest,
     InventoryAdjustRequest, InventoryTransactionOut,
     InventoryTransactionUpdate, UserOut, UserCreate, UserUpdate,
     AuditLogOut, CountRequestOut, CountRequestResolve,
@@ -218,6 +218,52 @@ def pick_order(order_id: int, db: Session = Depends(get_db),
     order = order_service.start_picking(db, order_id=order_id, actor=user,
                                         source="admin_app")
     return order_service.to_order_out(order, viewer=user, db=db)
+
+
+@router.post("/orders/{order_id}/lines/{line_id}/return", response_model=OrderOut)
+def confirm_returnable_item(order_id: int, line_id: int, body: ReturnItemRequest,
+                            db: Session = Depends(get_db),
+                            user: User = Depends(require_role("admin", "approver"))):
+    order = _orders_query(db).filter(Order.id == order_id, Order.deleted_at.is_(None)).first()
+    if not order:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Order not found.")
+    line = next((row for row in order.lines if row.id == line_id), None)
+    if not line:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Order line not found.")
+    if not bool(getattr(line, "return_required", False)):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "This item is not marked as returnable.")
+    shipped = int(line.qty_approved if line.qty_approved is not None else line.qty_requested)
+    already = int(getattr(line, "qty_returned", 0) or 0)
+    remaining = max(0, shipped - already)
+    if remaining <= 0:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "This return is already complete.")
+    qty = int(body.quantity or remaining)
+    if qty > remaining:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Only {remaining} item(s) remain outstanding.")
+    loc = (body.inventory_location or "0").strip() or "0"
+    if loc not in {"0", "2501"}:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Inventory location must be 0 or 2501.")
+    item = line.item
+    if not item:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "The original item no longer exists.")
+    item_service.adjust_inventory(
+        db, item_id=item.id, delta=qty,
+        reason=f"{order.order_number or f'ORD-{order.id:06d}'} return received" + (f" - {body.note.strip()}" if body.note.strip() else ""),
+        allow_negative=False, actor=user, source="admin_return", inventory_location=loc
+    )
+    line = db.query(OrderLine).filter_by(id=line_id, order_id=order_id).first()
+    line.qty_returned = already + qty
+    line.return_status = "returned" if line.qty_returned >= shipped else "partial"
+    if line.return_status == "returned":
+        line.returned_at = datetime.now(timezone.utc)
+    log_action(
+        db, user_id=user.id, action="order.return_received", object_type="order", object_id=order.id,
+        new_value={"line_id": line.id, "item_id": line.item_id, "quantity": qty, "inventory_location": loc,
+                   "qty_returned": line.qty_returned, "return_status": line.return_status},
+        source="admin_app"
+    )
+    db.commit()
+    return order_service.to_order_out(_orders_query(db).filter(Order.id == order_id).first(), viewer=user, db=db)
 
 
 @router.post("/orders/{order_id}/fulfill", response_model=OrderOut)
@@ -844,7 +890,7 @@ def export_items(db:Session=Depends(get_db), user:User=Depends(require_role("adm
     headers = [
         "record_id","code","name","description","category","brand",
         "color","color_name","measures","bin_location","qty_0","qty_2501","total_qty",
-        "inventory_counted","reorder_threshold","cost","nav_tracked",
+        "inventory_counted","reorder_threshold","cost","nav_tracked","returnable",
         "nav_item_number","active","variants_json"
     ]
     out=io.StringIO(); w=csv.DictWriter(out,fieldnames=headers); w.writeheader()
@@ -867,7 +913,7 @@ def export_items(db:Session=Depends(get_db), user:User=Depends(require_role("adm
             "qty_2501":balances.get("2501",0),"total_qty":balances.get("0",0)+balances.get("2501",0),
             "inventory_counted":bool(item.inventory_counted),
             "reorder_threshold":item.reorder_threshold,"cost":item.cost,
-            "nav_tracked":bool(item.nav_tracked),"nav_item_number":item.nav_item_number or "",
+            "nav_tracked":bool(item.nav_tracked),"returnable":bool(getattr(item,"returnable",False)),"nav_item_number":item.nav_item_number or "",
             "active":bool(item.active),"variants_json":json.dumps(variants,separators=(",",":")) if variants else "",
         })
     return Response(out.getvalue(),media_type="text/csv",headers={"Content-Disposition":"attachment; filename=oti_inventory_master.csv"})
@@ -922,6 +968,7 @@ async def import_items(file:UploadFile=File(...), db:Session=Depends(get_db), us
                     "color":(row.get("color") or "").strip(),"color_name":_clean_option_name(row.get("color_name") or ""),
                     "measures":_clean_option_name(row.get("measures") or ""),"location":_clean_option_name(row.get("bin_location") or ""),
                     "qty_on_hand":None,"nav_tracked":_csv_bool(row.get("nav_tracked")),
+                    "returnable":_csv_bool(row.get("returnable")),
                     "nav_item_number":_clean_option_name(row.get("nav_item_number") or ""),
                     "reorder_threshold":int(row.get("reorder_threshold") or 0),
                     "cost":float(row.get("cost") or 0),"active":_csv_bool(row.get("active"),True),
@@ -944,6 +991,7 @@ async def import_items(file:UploadFile=File(...), db:Session=Depends(get_db), us
                     "nav_item_number":_clean_option_name(row.get("nav_item_number") or ""),
                     "active":_csv_bool(row.get("active"),True),
                     "inventory_counted":_csv_bool(row.get("inventory_counted"),bool(item.inventory_counted)),
+                    "returnable":_csv_bool(row.get("returnable"),bool(getattr(item,"returnable",False))),
                 }
                 if not editable["nav_tracked"]: editable["nav_item_number"]=""
                 old={k:getattr(item,k) for k in editable if hasattr(item,k)}
