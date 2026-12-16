@@ -315,7 +315,9 @@ def create_order(db: Session, *, requester: User, project_id: Optional[int],
                          qty_estimated=bool(getattr(ln, "estimated", False)),
                          item_code_snapshot=item.code,
                          item_name_snapshot=item.name,
-                         item_location_snapshot=item.location))
+                         item_location_snapshot=item.location,
+                         return_required=bool(getattr(item, "returnable", False)),
+                         return_status=("pending" if bool(getattr(item, "returnable", False)) else "not_required")))
 
     log_action(db, user_id=requester.id, action="order.create",
                object_type="order", object_id=order.id,
@@ -884,6 +886,9 @@ def fulfill_order(db: Session, *, order_id: int, actor: User,
                                filename=(filename or "proof.jpg")[:255],
                                content_type=content_type, content=content))
     order.status = "fulfilled"
+    for line in order.lines:
+        if bool(getattr(line, "return_required", False)) and int(getattr(line, "qty_returned", 0) or 0) < int(line.qty_approved if line.qty_approved is not None else line.qty_requested):
+            line.return_status = "out"
     _notify_order_people(db,order,"fulfilled",f"{order_label(order)} completed","Tracking and shipment proof are now available.")
     order.fulfilled_at = datetime.now(timezone.utc)
     nav_task_count = _create_nav_adjustment_tasks(db, order)
@@ -950,5 +955,9 @@ def to_order_out(order: Order, viewer: User | None = None, db: Session | None = 
             variant_id=getattr(line,"variant_id",None),
             variant_name=(line.variant_name_snapshot or (line.variant.name if getattr(line,"variant",None) else "")),
             variant_color=(line.variant_color_snapshot or ((line.variant.color_name or line.variant.color) if getattr(line,"variant",None) else "")),
+            return_required=bool(getattr(line,"return_required",False)),
+            return_status=(getattr(line,"return_status","not_required") or "not_required"),
+            qty_returned=int(getattr(line,"qty_returned",0) or 0),
+            returned_at=getattr(line,"returned_at",None),
         ) for line in order.lines],
     )
