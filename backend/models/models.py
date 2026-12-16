@@ -227,6 +227,7 @@ class Item(Base):
     inventory_counted = Column(Boolean, nullable=False, default=True)
     nav_tracked = Column(Boolean, nullable=False, default=False)
     nav_item_number = Column(String(80), default="")
+    returnable = Column(Boolean, nullable=False, default=False)
     reorder_threshold = Column(Integer, nullable=False, default=0)
     cost = Column(Float, nullable=False, default=0.0)
     active = Column(Boolean, nullable=False, default=True)
@@ -483,6 +484,10 @@ class OrderLine(Base):
     variant_id = Column(Integer, ForeignKey("item_variants.id", ondelete="SET NULL"), nullable=True, index=True)
     variant_name_snapshot = Column(String(80), default="")
     variant_color_snapshot = Column(String(80), default="")
+    return_required = Column(Boolean, nullable=False, default=False)
+    return_status = Column(String(20), nullable=False, default="not_required")
+    qty_returned = Column(Integer, nullable=False, default=0)
+    returned_at = Column(DateTime, nullable=True)
     variant = relationship("ItemVariant")
 
     order = relationship("Order", back_populates="lines")
