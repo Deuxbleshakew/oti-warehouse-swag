@@ -526,6 +526,25 @@
     .tag .card-foot{gap:7px}
   }
   @media (max-width:640px) and (max-height:700px){ .catalog-top{position:static} .catalog-top::after{display:none} }
+  /* 1.11.3 premium graphite polish, dark lightbox, returnable-item states */
+  html:not([data-theme="light"]){--bg:#111417;--surface:#191E23;--surface-2:#20262C;--surface-3:#282F36;--line:#2D353D;--line-2:#3A444E;--ink:#F0F2F4;--ink-2:#BCC3CB;--muted:#8F98A3;--shadow:0 18px 42px rgba(0,0,0,.28)}
+  body{background:radial-gradient(circle at 50% -12%,rgba(255,255,255,.035),transparent 34%),var(--bg)}
+  .top-shell{background:rgba(25,30,35,.96);backdrop-filter:blur(14px)}
+  .tag{border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.12);transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+  .tag:hover{transform:translateY(-3px);border-color:var(--line-2);box-shadow:0 18px 40px rgba(0,0,0,.24)}
+  .tag .photo{background:radial-gradient(circle at 50% 38%,#353D45 0,#20262B 62%,#191E23 100%)}
+  .tag .photo img{transition:transform .2s ease,opacity .15s ease}
+  .tag:hover .photo img{transform:scale(1.018)}
+  .tag .body{padding:15px 15px 16px}.tag .name{font-weight:650}
+  .modal-card,.menu,.notification-panel{border-radius:14px;box-shadow:0 30px 80px rgba(0,0,0,.45)}
+  .lightbox{background:radial-gradient(circle at center,rgba(55,62,69,.52),rgba(8,10,12,.97) 70%);backdrop-filter:blur(12px);padding:32px}
+  .lightbox img{background:transparent!important;border:0!important;box-shadow:none!important;filter:drop-shadow(0 20px 38px rgba(0,0,0,.48))}
+  .lightbox-prev,.lightbox-next,.lightbox-close{background:rgba(22,27,32,.9);border-color:rgba(255,255,255,.12);border-radius:10px}
+  .returnable-badge{position:absolute;left:10px;bottom:10px;z-index:3;display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border-radius:99px;background:rgba(217,165,74,.94);color:#211A0C;font-size:10px;font-weight:800;letter-spacing:.03em;box-shadow:0 5px 16px rgba(0,0,0,.28)}
+  .return-status{display:inline-flex;align-items:center;margin-left:6px;padding:2px 7px;border-radius:99px;border:1px solid rgba(217,165,74,.55);background:var(--warn-soft);color:var(--warn);font-size:10px;font-weight:750;vertical-align:middle}
+  .return-status.returned{border-color:rgba(95,185,138,.55);background:var(--ok-soft);color:var(--ok)}
+  .return-status.partial{color:#E4B768}
+  @media(max-width:640px){.lightbox{padding:12px}.tag:hover{transform:none}}
   @media print{.top-shell,.mobile-cart-bar,.cart-rail,.filter-rail{display:none!important}}
 </style>
 </head>
@@ -550,7 +569,7 @@
 // typing a URL into a settings field is annoying. Opening the file
 // directly (file://) has no real origin to detect, so that case keeps
 // the old localhost default for local testing.
-const APP_VERSION = "1.11.2";
+const APP_VERSION = "1.11.3";
 const DEFAULT_API_BASE =
   (location.protocol === "file:" || !location.origin || location.origin === "null")
     ? "http://localhost:8000"
@@ -852,7 +871,31 @@ function renderWithTransition() {
 }
 
 let lightboxGallery=[];let lightboxIndex=0;
-function showLightboxImage(){const box=document.getElementById("lightbox"),img=box.querySelector("img");if(!lightboxGallery.length)return;img.src=lightboxGallery[lightboxIndex];box.querySelector(".lightbox-count").textContent=lightboxGallery.length>1?`${lightboxIndex+1} / ${lightboxGallery.length}`:"";box.querySelector(".lightbox-prev").style.display=lightboxGallery.length>1?"block":"none";box.querySelector(".lightbox-next").style.display=lightboxGallery.length>1?"block":"none";}
+async function lightboxDarkPreview(src){
+  return new Promise(resolve=>{
+    const source=new Image();source.crossOrigin="anonymous";
+    source.onload=()=>{try{
+      const max=1800,scale=Math.min(1,max/Math.max(source.naturalWidth||1,source.naturalHeight||1));
+      const w=Math.max(1,Math.round(source.naturalWidth*scale)),h=Math.max(1,Math.round(source.naturalHeight*scale));
+      const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
+      const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.drawImage(source,0,0,w,h);
+      const data=ctx.getImageData(0,0,w,h),d=data.data,seen=new Uint8Array(w*h),queue=[];
+      const nearWhite=i=>d[i]>=242&&d[i+1]>=242&&d[i+2]>=242&&d[i+3]>0;
+      const add=(x,y)=>{if(x<0||y<0||x>=w||y>=h)return;const p=y*w+x;if(seen[p])return;seen[p]=1;if(nearWhite(p*4))queue.push(p)};
+      for(let x=0;x<w;x++){add(x,0);add(x,h-1)}for(let y=0;y<h;y++){add(0,y);add(w-1,y)}
+      for(let n=0;n<queue.length;n++){const p=queue[n],x=p%w,y=(p/w)|0;d[p*4+3]=0;add(x-1,y);add(x+1,y);add(x,y-1);add(x,y+1)}
+      ctx.putImageData(data,0,0);resolve(canvas.toDataURL("image/png"));
+    }catch(_){resolve(src)}};source.onerror=()=>resolve(src);source.src=src;
+  });
+}
+async function showLightboxImage(){
+  const box=document.getElementById("lightbox"),img=box.querySelector("img");if(!lightboxGallery.length)return;
+  const raw=lightboxGallery[lightboxIndex];img.src=raw;
+  box.querySelector(".lightbox-count").textContent=lightboxGallery.length>1?`${lightboxIndex+1} / ${lightboxGallery.length}`:"";
+  box.querySelector(".lightbox-prev").style.display=lightboxGallery.length>1?"block":"none";
+  box.querySelector(".lightbox-next").style.display=lightboxGallery.length>1?"block":"none";
+  const cleaned=await lightboxDarkPreview(raw);if(lightboxGallery[lightboxIndex]===raw)img.src=cleaned;
+}
 function openLightbox(src, alt, gallery) {
   const box = document.getElementById("lightbox");
   const img = box.querySelector("img");
@@ -1432,7 +1475,7 @@ function cartLinesHtml(lines) {
     return `
     <div class="line">
       <div class="cart-thumb">${photo ? `<img src="${esc(photo)}" alt="${esc(item.name)}" loading="lazy" onerror="this.remove();this.parentElement.textContent='📦'">` : "📦"}</div>
-      <div class="nm">${esc(item.name)}${variant?` <b>· ${esc(variant.color_name||variant.name)}</b>`:""}${estimated ? ` <span class="estimate-pill">EST.</span>` : ""}<span class="cd">${esc(item.code)}</span></div>
+      <div class="nm">${esc(item.name)}${variant?` <b>· ${esc(variant.color_name||variant.name)}</b>`:""}${estimated ? ` <span class="estimate-pill">EST.</span>` : ""}${item.returnable ? ` <span class="return-status">↩ MUST RETURN</span>` : ""}<span class="cd">${esc(item.code)}</span></div>
       <div class="mono">×${qty}</div>
       <button class="rm" data-rm="${item.id}" title="Remove">✕</button>
     </div>`;
@@ -1720,6 +1763,7 @@ function renderTagCard(item) {
       ${inCart ? `<span class="in-cart-flag">In order · ${inCart}</span>` : ""}
       <button class="favorite-btn ${item.favorite ? "active" : ""}" type="button" data-favorite-id="${item.id}" aria-label="${item.favorite ? "Remove from" : "Add to"} favorites">${item.favorite ? "★" : "☆"}</button>
       ${photo ? `<img src="${esc(photo)}" alt="${esc(item.name)}" loading="lazy" data-item-image-id="${item.id}" data-lightbox-src="${esc(photo)}" data-gallery="${esc(itemImageUrls(item).join("|"))}" onerror="handleImageError(this)">` : `<span class="photo-fallback">📦</span>`}
+      ${item.returnable ? `<span class="returnable-badge">↩ MUST RETURN</span>` : ""}
     </div>
     <div class="body">
       <div class="head"><div class="code">${esc(item.code)}</div><div class="name" title="${esc(item.name)}">${esc(item.name)}</div>
@@ -2150,7 +2194,7 @@ function renderOrdersTab() {
       ${o.incomplete ? `<div class="incomplete-note">Incomplete · ${o.incomplete_reasons.map(esc).join(" · ")}</div>` : ""}
       <div class="items-head"><span>Item</span><span>Part #</span><span style="text-align:right">Qty</span></div>
       ${(o.kits || []).length ? `<div class="order-kit-summary">${(o.kits || []).map(k => `<span class="kit-summary-chip ${k.kit_type === "folder" ? "folder" : ""}">${k.kit_type === "folder" ? "Folder" : "Kit"} · ${esc(k.kit_name)} ×${k.quantity}</span>`).join("")}</div>` : ""}
-      <div class="lines-mini">${o.lines.map(l => `<div><span>${esc(l.item_name)}${l.variant_name ? ` · ${esc(l.variant_name)}` : ""} ${l.qty_estimated ? `<span class="estimate-pill">EST.</span>` : ""}</span><span class="mono line-code">${esc(l.item_code)}</span><span class="mono line-qty">${l.qty_approved != null ? l.qty_approved + " / " : ""}${l.qty_requested}</span></div>`).join("")}</div>
+      <div class="lines-mini">${o.lines.map(l => `<div><span>${esc(l.item_name)}${l.variant_name ? ` · ${esc(l.variant_name)}` : ""} ${l.qty_estimated ? `<span class="estimate-pill">EST.</span>` : ""}${l.return_required ? `<span class="return-status ${esc(l.return_status || "out")}">↩ ${esc((l.return_status || "out").replace(/_/g," ").toUpperCase())}</span>` : ""}</span><span class="mono line-code">${esc(l.item_code)}</span><span class="mono line-qty">${l.qty_approved != null ? l.qty_approved + " / " : ""}${l.qty_requested}</span></div>`).join("")}</div>
       ${files.length ? `<div class="print-files-list"><b>Printouts:</b> ${files.map(f => `<a href="${state.apiBase}/orders/${o.id}/print-files/${f.id}?access_token=${tok}" target="_blank" rel="noopener">${esc(f.filename)}</a> ×${f.copies} <span class="muted">(${f.sides === "double" ? "2-sided" : "1-sided"}, ${f.color_mode === "bw" ? "B&W" : "color"}, ${esc(f.paper)})</span>${f.printed ? ` <span class="pill ok">Printed</span>` : ""}${o.status === "pending" ? ` <button class="link" data-pf-del="${o.id}:${f.id}">remove</button>` : ""}`).join(" · ")}</div>` : ""}
       ${(o.attendee_lists || []).length ? `<div class="attendee-order-files"><b>Name tag list:</b> ${(o.attendee_lists || []).map(a => `<a href="${state.apiBase}/orders/${o.id}/attendee-list/${a.id}?access_token=${tok}" target="_blank" rel="noopener">${esc(a.filename)} · ${a.row_count} people</a>`).join(" · ")}</div>` : ""}
       ${(o.collaborators || []).length ? `<div class="collab-list"><b>Shared with:</b> ${(o.collaborators || []).map(c => esc(c.name)).join(" · ")}</div>` : ""}${o.notes ? `<div class="notes">“${esc(o.notes)}”</div>` : ""}
